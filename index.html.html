@@ -51,17 +51,18 @@ const maskAadhaar=v=>{const x=String(v||'').replace(/\D/g,'');return x.length===
 const fmtDob=v=>v?String(v).split('-').reverse().join('/'):'-';
 const gx=v=>{const t=String(v||'').trim().toLowerCase();return !t?null:(t==='male'||t==='m')?'Male':(t==='female'||t==='f')?'Female':'Other'};
 const cx=v=>{const t=String(v||'').trim().toUpperCase();return !t?null:['OBC','SC','ST'].includes(t)?t:(t==='GENERAL'||t==='GEN')?'General':'Other'};
-const dbHint=m=>/roll_no|mother_name|aadhar_no|dob|gender|category|address|teacher_update_student|teacher_add_student|teacher_delete_student/i.test(m||'')?m+' — Ask the software owner to run coachpro_student_details.sql and coachpro_teacher_admissions.sql in Supabase.':m;
+const aad12=v=>{const x=String(v||'').replace(/\D/g,'');return x.length===12?x:null};
+const dbHint=m=>/roll_no|mother_name|aadhar_no|father_aadhar|mother_aadhar|dob|gender|category|address|teacher_update_student|teacher_add_student|teacher_delete_student/i.test(m||'')?m+' — Ask the software owner to run coachpro_student_details.sql, coachpro_teacher_admissions.sql and coachpro_parent_aadhaar.sql in Supabase.':m;
 
 function ExtraInfo({s}){
   const a=[['Roll No.',s.roll_no],['Mother',s.mother_name],['DOB',s.dob?fmtDob(s.dob):''],['Gender',s.gender],['Category',s.category]].filter(x=>x[1]);
-  const m=maskAadhaar(s.aadhar_no),b=[m&&'Aadhaar '+m,s.address&&'Address: '+s.address].filter(Boolean);
+  const ma=maskAadhaar(s.aadhar_no),mf=maskAadhaar(s.father_aadhar),mm=maskAadhaar(s.mother_aadhar),b=[ma&&'Student Aadhaar '+ma,mf&&"Father's Aadhaar "+mf,mm&&"Mother's Aadhaar "+mm,s.address&&'Address: '+s.address].filter(Boolean);
   if(!a.length&&!b.length)return null;
   return <div className="text-xs text-slate-500 mt-0.5">{a.map(x=>x[0]+': '+x[1]).join(' · ')}{b.length>0&&<div>{b.join(' · ')}</div>}</div>;
 }
 
 function StudentModal({st,inst,done,close,teacher,lockedClass,peers}){
-  const blank={name:'',course:'Class 10',batch:'',parent_name:'',parent_phone:'',fee:'',paid:0,due_date:'',roll_no:'',mother_name:'',aadhar_no:'',dob:'',gender:'',category:'',address:''};
+  const blank={name:'',course:'Class 10',batch:'',parent_name:'',parent_phone:'',fee:'',paid:0,due_date:'',roll_no:'',mother_name:'',aadhar_no:'',father_aadhar:'',mother_aadhar:'',dob:'',gender:'',category:'',address:''};
   const [f,setF]=useState({...blank,...Object.fromEntries(Object.entries(st||{}).map(([k,v])=>[k,v==null?'':v])),...(teacher&&!st?{course:lockedClass||'',fee:0,paid:0}:{})});
   const [err,setErr]=useState(''),[busy,setBusy]=useState(false);
   const set=k=>e=>setF({...f,[k]:e.target.value});
@@ -69,8 +70,11 @@ function StudentModal({st,inst,done,close,teacher,lockedClass,peers}){
   const save=async()=>{
     if(!String(f.name).trim()||!String(f.parent_phone).trim())return setErr('Student name and parent phone are required.');
     const aad=String(f.aadhar_no||'').replace(/\D/g,'');
-    if(aad&&aad.length!==12)return setErr('Aadhaar number must be exactly 12 digits.');
-    const extra={roll_no:String(f.roll_no||'').trim()||null,mother_name:String(f.mother_name||'').trim()||null,aadhar_no:aad||null,dob:f.dob||null,gender:f.gender||null,category:f.category||null,address:String(f.address||'').trim()||null};
+    if(aad&&aad.length!==12)return setErr("Student's Aadhaar number must be exactly 12 digits.");
+    const faad=String(f.father_aadhar||'').replace(/\D/g,''),maad=String(f.mother_aadhar||'').replace(/\D/g,'');
+    if(faad&&faad.length!==12)return setErr("Father's Aadhaar number must be exactly 12 digits.");
+    if(maad&&maad.length!==12)return setErr("Mother's Aadhaar number must be exactly 12 digits.");
+    const extra={roll_no:String(f.roll_no||'').trim()||null,mother_name:String(f.mother_name||'').trim()||null,aadhar_no:aad||null,father_aadhar:faad||null,mother_aadhar:maad||null,dob:f.dob||null,gender:f.gender||null,category:f.category||null,address:String(f.address||'').trim()||null};
     setBusy(true);setErr('');
     if(teacher){
       const base={name:String(f.name).trim(),parent_name:String(f.parent_name||'').trim(),parent_phone:String(f.parent_phone).trim(),...extra};
@@ -110,9 +114,11 @@ function StudentModal({st,inst,done,close,teacher,lockedClass,peers}){
       <F l="Father / Parent Name"><input className={inp} value={f.parent_name} onChange={set('parent_name')}/></F>
       <F l="Mother's Name"><input className={inp} value={f.mother_name} onChange={set('mother_name')}/></F>
       <F l="Parent Phone"><input className={inp} inputMode="tel" value={f.parent_phone} onChange={set('parent_phone')}/></F>
-      <F l="Aadhaar Number"><input className={inp} inputMode="numeric" placeholder="0000 0000 0000" value={fmtAadhaar(f.aadhar_no)} onChange={e=>setF({...f,aadhar_no:e.target.value.replace(/\D/g,'').slice(0,12)})}/></F>
+      <F l="Student's Aadhaar Number"><input className={inp} inputMode="numeric" placeholder="0000 0000 0000" value={fmtAadhaar(f.aadhar_no)} onChange={e=>setF({...f,aadhar_no:e.target.value.replace(/\D/g,'').slice(0,12)})}/></F>
       <F l="Gender"><select className={inp} value={f.gender} onChange={set('gender')}><option value="">Select</option>{GENDERS.map(g=><option key={g}>{g}</option>)}</select></F>
-      <F l="Category"><select className={inp} value={f.category} onChange={set('category')}><option value="">Select</option>{CATEGORIES.map(g=><option key={g}>{g}</option>)}</select></F></div>
+      <F l="Category"><select className={inp} value={f.category} onChange={set('category')}><option value="">Select</option>{CATEGORIES.map(g=><option key={g}>{g}</option>)}</select></F>
+      <F l="Father's Aadhaar Number"><input className={inp} inputMode="numeric" placeholder="0000 0000 0000" value={fmtAadhaar(f.father_aadhar)} onChange={e=>setF({...f,father_aadhar:e.target.value.replace(/\D/g,'').slice(0,12)})}/></F>
+      <F l="Mother's Aadhaar Number"><input className={inp} inputMode="numeric" placeholder="0000 0000 0000" value={fmtAadhaar(f.mother_aadhar)} onChange={e=>setF({...f,mother_aadhar:e.target.value.replace(/\D/g,'').slice(0,12)})}/></F></div>
     <F l="Full Address"><input className={inp} value={f.address} onChange={set('address')}/></F>
     {!teacher&&<div><div className="grid grid-cols-2 gap-3">
       <F l="Monthly / Course Fee (₹)"><input className={inp} type="number" value={f.fee} onChange={set('fee')}/></F>
@@ -172,7 +178,19 @@ function Students({d,inst,reload,openAdd,ro}){
   const [q,setQ]=useState(''),[ed,setEd]=useState(null),[rc,setRc]=useState(null),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false),[view,setView]=useState('cols'),[promo,setPromo]=useState(false);
   const list=d.students.filter(s=>s.name.toLowerCase().includes(q.toLowerCase()));
   const del=async s=>{if(!confirm(`Are you sure you want to delete ${s.name}? All records will be permanently removed.`))return;const r=await sb.from('students').delete().eq('id',s.id);if(r.error)alert(r.error.message);reload()};
-  const sample=()=>dl('coachpro_students_sample.csv','Student Name,Class,Batch,Parent Name,Parent Phone,Total Fee,Paid,Due Date,roll_no,mother_name,aadhar_no,dob,gender,category,address\nRahul Sharma,Class 10,,Suresh Sharma,9876543210,1500,500,2026-12-05,12,Sunita Sharma,123412341234,2010-05-14,Male,General,"12 Gandhi Nagar, Lucknow"\nPriya Verma,Class 12,,Anil Verma,9123456780,2000,2000,2026-12-10,7,Rekha Verma,,2008-11-02,Female,OBC,"45 Station Road, Lucknow"\n');
+  const sample=()=>dl('coachpro_students_sample.csv','Student Name,Class,Batch,Parent Name,Parent Phone,Total Fee,Paid,Due Date,roll_no,mother_name,aadhar_no,father_aadhar,mother_aadhar,dob,gender,category,address\nRahul Sharma,Class 10,,Suresh Sharma,9876543210,1500,500,2026-12-05,12,Sunita Sharma,123412341234,234523452345,345634563456,2010-05-14,Male,General,"12 Gandhi Nagar, Lucknow"\nPriya Verma,Class 12,,Anil Verma,9123456780,2000,2000,2026-12-10,7,Rekha Verma,,,,2008-11-02,Female,OBC,"45 Station Road, Lucknow"\n');
+  const backup=async()=>{
+    setBusy(true);
+    try{
+      let all=[],from=0;
+      for(;;){const r=await sb.from('students').select('*').eq('institute_id',inst.id).order('name').order('id').range(from,from+999);if(r.error)throw r.error;all=all.concat(r.data||[]);if(!r.data||r.data.length<1000)break;from+=1000}
+      const t=v=>{const x=String(v||'').replace(/\D/g,'');return x?'="'+x+'"':''};
+      const head=['Student Name','Class','Batch','Parent Name','Parent Phone','Total Fee','Paid','Due Date','roll_no','mother_name','aadhar_no','father_aadhar','mother_aadhar','dob','gender','category','address'];
+      const rowsOut=groupByClass(all).flatMap(g=>[...g.items].sort(byRoll)).map(x=>[x.name,x.course,x.batch,x.parent_name,x.parent_phone,x.fee,x.paid,x.due_date,x.roll_no,x.mother_name,t(x.aadhar_no),t(x.father_aadhar),t(x.mother_aadhar),x.dob,x.gender,x.category,x.address]);
+      dl('coachpro_full_student_backup_'+today()+'.csv',toCSV([head,...rowsOut]));
+    }catch(e){alert('Backup failed: '+((e&&e.message)||e))}
+    setBusy(false);
+  };
   const tdel=async x=>{
     if(!confirm(`Are you sure you want to remove ${x.name} from your class?`))return;
     const r=await sb.rpc('teacher_delete_student',{p_id:x.id});
@@ -190,7 +208,7 @@ function Students({d,inst,reload,openAdd,ro}){
       if(ix('student name')<0||ix('parent phone')<0){setMsg('error:The file must have "Student Name" and "Parent Phone" columns. Download the sample CSV to see the format.');setBusy(false);return}
       const g=(r,n)=>ix(n)<0?'':(r[ix(n)]||'').trim();
       const keys=await existingKeys(inst),add=[];let dup=0,bad=0;
-      rows.forEach(r=>{const name=g(r,'student name'),pp=g(r,'parent phone');if(!name||!pp){bad++;return}const k=dkey(name,pp);if(keys.has(k)){dup++;return}keys.add(k);add.push({institute_id:inst.id,name,course:g(r,'class')||null,batch:g(r,'batch')||null,parent_name:g(r,'parent name')||null,parent_phone:pp,fee:+g(r,'total fee')||0,paid:+g(r,'paid')||0,due_date:isoDate(g(r,'due date')),roll_no:g(r,'roll_no')||null,mother_name:g(r,'mother_name')||null,aadhar_no:(g(r,'aadhar_no').replace(/\D/g,'').length===12?g(r,'aadhar_no').replace(/\D/g,''):null),dob:isoDate(g(r,'dob')),gender:gx(g(r,'gender')),category:cx(g(r,'category')),address:g(r,'address')||null})});
+      rows.forEach(r=>{const name=g(r,'student name'),pp=g(r,'parent phone');if(!name||!pp){bad++;return}const k=dkey(name,pp);if(keys.has(k)){dup++;return}keys.add(k);add.push({institute_id:inst.id,name,course:g(r,'class')||null,batch:g(r,'batch')||null,parent_name:g(r,'parent name')||null,parent_phone:pp,fee:+g(r,'total fee')||0,paid:+g(r,'paid')||0,due_date:isoDate(g(r,'due date')),roll_no:g(r,'roll_no')||null,mother_name:g(r,'mother_name')||null,aadhar_no:(g(r,'aadhar_no').replace(/\D/g,'').length===12?g(r,'aadhar_no').replace(/\D/g,''):null),father_aadhar:aad12(g(r,'father_aadhar')),mother_aadhar:aad12(g(r,'mother_aadhar')),dob:isoDate(g(r,'dob')),gender:gx(g(r,'gender')),category:cx(g(r,'category')),address:g(r,'address')||null})});
       let ok=0;
       for(let i=0;i<add.length;i+=500){
         const r=await sb.from('students').insert(add.slice(i,i+500)).select('id,paid');
@@ -209,7 +227,8 @@ function Students({d,inst,reload,openAdd,ro}){
       {!ro&&<button onClick={openAdd} className={btn()+' whitespace-nowrap'}>+ Add Student</button>}
       {!ro&&<button onClick={()=>setPromo(true)} className={btn('amber')+' whitespace-nowrap'}>Promote Class</button>}
       {!ro&&<label className={btn('violet')+' whitespace-nowrap cursor-pointer'}>{busy?'Importing…':'Import CSV'}<input type="file" accept=".csv,text/csv" className="hidden" onChange={imp} disabled={busy}/></label>}
-      {!ro&&<button onClick={sample} className="px-3 py-2 rounded-lg text-sm bg-white border">Download Sample CSV</button>}</div>
+      {!ro&&<button onClick={sample} className="px-3 py-2 rounded-lg text-sm bg-white border">Download Sample CSV</button>}
+      {!ro&&<button onClick={backup} disabled={busy} className="px-3 py-2 rounded-lg text-sm bg-white border font-medium">Download Full Student Backup (.CSV)</button>}</div>
     {msg&&<div className={`rounded-lg px-3 py-2 text-sm mb-3 ${msg.startsWith('ok:')?'bg-green-50 text-green-700':'bg-red-50 text-red-700'}`}>{msg.replace(/^(ok|error):/,'')}</div>}
     {!ro&&<div className="flex gap-2 mb-3"><button onClick={()=>setView('cols')} className={`px-3 py-1.5 rounded-lg text-sm font-medium ${view==='cols'?'bg-indigo-600 text-white':'bg-white border'}`}>Class Columns View</button><button onClick={()=>setView('list')} className={`px-3 py-1.5 rounded-lg text-sm font-medium ${view==='list'?'bg-indigo-600 text-white':'bg-white border'}`}>Table List View</button></div>}
     {(!ro&&view==='cols')?(
