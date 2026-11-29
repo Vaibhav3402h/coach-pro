@@ -51,7 +51,7 @@ const maskAadhaar=v=>{const x=String(v||'').replace(/\D/g,'');return x.length===
 const fmtDob=v=>v?String(v).split('-').reverse().join('/'):'-';
 const gx=v=>{const t=String(v||'').trim().toLowerCase();return !t?null:(t==='male'||t==='m')?'Male':(t==='female'||t==='f')?'Female':'Other'};
 const cx=v=>{const t=String(v||'').trim().toUpperCase();return !t?null:['OBC','SC','ST'].includes(t)?t:(t==='GENERAL'||t==='GEN')?'General':'Other'};
-const dbHint=m=>/roll_no|mother_name|aadhar_no|dob|gender|category|address|teacher_update_student/i.test(m||'')?m+' — Ask the software owner to run coachpro_student_details.sql in Supabase.':m;
+const dbHint=m=>/roll_no|mother_name|aadhar_no|dob|gender|category|address|teacher_update_student|teacher_add_student|teacher_delete_student/i.test(m||'')?m+' — Ask the software owner to run coachpro_student_details.sql and coachpro_teacher_admissions.sql in Supabase.':m;
 
 function ExtraInfo({s}){
   const a=[['Roll No.',s.roll_no],['Mother',s.mother_name],['DOB',s.dob?fmtDob(s.dob):''],['Gender',s.gender],['Category',s.category]].filter(x=>x[1]);
@@ -60,9 +60,9 @@ function ExtraInfo({s}){
   return <div className="text-xs text-slate-500 mt-0.5">{a.map(x=>x[0]+': '+x[1]).join(' · ')}{b.length>0&&<div>{b.join(' · ')}</div>}</div>;
 }
 
-function StudentModal({st,inst,done,close,teacher}){
+function StudentModal({st,inst,done,close,teacher,lockedClass,peers}){
   const blank={name:'',course:'Class 10',batch:'',parent_name:'',parent_phone:'',fee:'',paid:0,due_date:'',roll_no:'',mother_name:'',aadhar_no:'',dob:'',gender:'',category:'',address:''};
-  const [f,setF]=useState({...blank,...Object.fromEntries(Object.entries(st||{}).map(([k,v])=>[k,v==null?'':v]))});
+  const [f,setF]=useState({...blank,...Object.fromEntries(Object.entries(st||{}).map(([k,v])=>[k,v==null?'':v])),...(teacher&&!st?{course:lockedClass||'',fee:0,paid:0}:{})});
   const [err,setErr]=useState(''),[busy,setBusy]=useState(false);
   const set=k=>e=>setF({...f,[k]:e.target.value});
   const due=Math.max(0,(+f.fee||0)-(+f.paid||0));
@@ -73,7 +73,16 @@ function StudentModal({st,inst,done,close,teacher}){
     const extra={roll_no:String(f.roll_no||'').trim()||null,mother_name:String(f.mother_name||'').trim()||null,aadhar_no:aad||null,dob:f.dob||null,gender:f.gender||null,category:f.category||null,address:String(f.address||'').trim()||null};
     setBusy(true);setErr('');
     if(teacher){
-      const r=await sb.rpc('teacher_update_student',{p_id:st.id,p_data:{name:String(f.name).trim(),parent_name:String(f.parent_name||'').trim(),parent_phone:String(f.parent_phone).trim(),...extra}});
+      const base={name:String(f.name).trim(),parent_name:String(f.parent_name||'').trim(),parent_phone:String(f.parent_phone).trim(),...extra};
+      if(st){
+        const r=await sb.rpc('teacher_update_student',{p_id:st.id,p_data:base});
+        setBusy(false);if(r.error)return setErr(dbHint(r.error.message));
+        return done();
+      }
+      const course=String(lockedClass||f.course||'').trim();
+      if(!course){setBusy(false);return setErr('Please enter the class for this admission.')}
+      if((peers||[]).some(x=>dkey(x.name,x.parent_phone)===dkey(f.name,f.parent_phone))){setBusy(false);return setErr('Duplicate entry blocked: a student named "'+base.name+'" with this parent phone already exists.')}
+      const r=await sb.rpc('teacher_add_student',{p_data:{...base,course,fee:+f.fee||0,paid:+f.paid||0}});
       setBusy(false);if(r.error)return setErr(dbHint(r.error.message));
       return done();
     }
@@ -87,13 +96,14 @@ function StudentModal({st,inst,done,close,teacher}){
     if(delta>0)await sb.from('payments').insert({institute_id:inst.id,student_id:sid,amount:delta});
     setBusy(false);done();
   };
-  return <Modal title={teacher?'Edit Student Details':(st?'Edit Student':'Add Student')} close={close}>
+  return <Modal title={teacher?(st?'Edit Student Details':'New Admission'):(st?'Edit Student':'Add Student')} close={close}>
     <F l="Student Name"><input className={inp} value={f.name} onChange={set('name')}/></F>
     {!teacher&&<div className="grid grid-cols-2 gap-3">
       <F l="Class / Course"><input list="cl" className={inp} value={f.course} onChange={set('course')}/></F>
       <F l="Batch Timing (optional)"><input list="bl" className={inp} value={f.batch} onChange={set('batch')}/></F></div>}
     {!teacher&&<div><datalist id="cl">{COURSES.map(c=><option key={c}>{c}</option>)}</datalist><datalist id="bl">{BATCHES.map(c=><option key={c}>{c}</option>)}</datalist></div>}
-    {teacher&&<div className="text-xs bg-slate-50 rounded-lg px-3 py-2 mb-3 text-slate-600">Class: <b>{f.course}</b> · Batch: <b>{f.batch}</b> · Fees can only be edited by the Principal.</div>}
+    {teacher&&!st&&(lockedClass?<div className="text-xs bg-indigo-50 rounded-lg px-3 py-2 mb-3 text-indigo-700">New admission in: <b>{lockedClass}</b></div>:<div><F l="Class"><input list="cl2" className={inp} value={f.course} onChange={set('course')} placeholder="e.g. Class 10"/></F><datalist id="cl2">{ALL_CLASSES.map(c=><option key={c}>{c}</option>)}</datalist></div>)}
+    {teacher&&st&&<div className="text-xs bg-slate-50 rounded-lg px-3 py-2 mb-3 text-slate-600">Class: <b>{f.course}</b> · Batch: <b>{f.batch}</b> · Fees can only be edited by the Principal.</div>}
     <div className="grid grid-cols-2 gap-3">
       <F l="Roll Number"><input className={inp} value={f.roll_no} onChange={set('roll_no')}/></F>
       <F l="Date of Birth"><input className={inp} type="date" value={f.dob} onChange={set('dob')}/></F>
@@ -109,8 +119,9 @@ function StudentModal({st,inst,done,close,teacher}){
       <F l="Paid Amount (₹)"><input className={inp} type="number" value={f.paid} onChange={set('paid')}/></F></div>
       <div className="flex justify-between items-center bg-amber-50 rounded-lg px-3 py-2 mb-3 text-sm"><span>Pending Due</span><b className="text-amber-700">{inr(due)}</b></div>
       <F l="Next Fee Due Date"><input className={inp} type="date" value={f.due_date||''} onChange={set('due_date')}/></F></div>}
+    {teacher&&!st&&<div className="grid grid-cols-2 gap-3"><F l="Total Fee (optional)"><input className={inp} type="number" value={f.fee} onChange={set('fee')}/></F><F l="Paid (optional)"><input className={inp} type="number" value={f.paid} onChange={set('paid')}/></F></div>}
     {err&&<div className="bg-red-50 text-red-700 border border-red-200 rounded-lg px-3 py-2 text-sm mb-3">⚠ {err}</div>}
-    <button onClick={save} disabled={busy} className={btn()+' w-full'}>{busy?'Saving…':(teacher?'Save Changes':'Save Student')}</button></Modal>;
+    <button onClick={save} disabled={busy} className={btn()+' w-full'}>{busy?'Saving…':(teacher?(st?'Save Changes':'Add Student'):'Save Student')}</button></Modal>;
 }
 
 function Receipt({st,inst,close}){
@@ -162,6 +173,12 @@ function Students({d,inst,reload,openAdd,ro}){
   const list=d.students.filter(s=>s.name.toLowerCase().includes(q.toLowerCase()));
   const del=async s=>{if(!confirm(`Are you sure you want to delete ${s.name}? All records will be permanently removed.`))return;const r=await sb.from('students').delete().eq('id',s.id);if(r.error)alert(r.error.message);reload()};
   const sample=()=>dl('coachpro_students_sample.csv','Student Name,Class,Batch,Parent Name,Parent Phone,Total Fee,Paid,Due Date,roll_no,mother_name,aadhar_no,dob,gender,category,address\nRahul Sharma,Class 10,,Suresh Sharma,9876543210,1500,500,2026-12-05,12,Sunita Sharma,123412341234,2010-05-14,Male,General,"12 Gandhi Nagar, Lucknow"\nPriya Verma,Class 12,,Anil Verma,9123456780,2000,2000,2026-12-10,7,Rekha Verma,,2008-11-02,Female,OBC,"45 Station Road, Lucknow"\n');
+  const tdel=async x=>{
+    if(!confirm(`Are you sure you want to remove ${x.name} from your class?`))return;
+    const r=await sb.rpc('teacher_delete_student',{p_id:x.id});
+    if(r.error)return alert(dbHint(r.error.message));
+    reload();
+  };
   const dueOf=x=>Math.max(0,(+x.fee||0)-(+x.paid||0));
   const remind=x=>wa(x.parent_phone,`Dear Parent, fee of Rs.${dueOf(x)} for ${x.name} is due at ${inst.name}. Please pay at your earliest convenience.`);
   const groups=(()=>{const m={};list.forEach(x=>{const k=classKey(x.course)||'—';(m[k]=m[k]||{k,name:/^\d+$/.test(k)?'Class '+k:(String(x.course||'').trim()||'No Class'),items:[]}).items.push(x)});return Object.values(m).sort((a,b)=>{const na=/^\d+$/.test(a.k),nb=/^\d+$/.test(b.k);return na&&nb?a.k-b.k:na?-1:nb?1:a.name.localeCompare(b.name)})})();
@@ -187,6 +204,7 @@ function Students({d,inst,reload,openAdd,ro}){
     setBusy(false);reload();
   };
   return <div>
+    {ro&&<button onClick={openAdd} className="w-full py-3 mb-3 rounded-xl text-white text-base font-bold bg-green-600 hover:bg-green-700 shadow">+ Add New Admission</button>}
     <div className="flex flex-wrap gap-2 mb-3"><input className={inp+' !mt-0 flex-1 min-w-[140px]'} placeholder="Search students" value={q} onChange={e=>setQ(e.target.value)}/>
       {!ro&&<button onClick={openAdd} className={btn()+' whitespace-nowrap'}>+ Add Student</button>}
       {!ro&&<button onClick={()=>setPromo(true)} className={btn('amber')+' whitespace-nowrap'}>Promote Class</button>}
@@ -209,7 +227,7 @@ function Students({d,inst,reload,openAdd,ro}){
     <div className="space-y-2">{list.map(s=><div key={s.id} className="bg-white rounded-xl p-3 shadow-sm flex flex-wrap justify-between gap-2">
       <div><div className="font-semibold">{s.name}</div><div className="text-xs text-slate-500">{s.course} · {s.batch} · {s.parent_name} {s.parent_phone}</div><ExtraInfo s={s}/>
         {!ro&&<div className="text-xs mt-1">Fee {inr(s.fee)} · Paid {inr(s.paid)} · <b className="text-amber-700">Due {inr(s.fee-s.paid)}</b></div>}</div>
-      {ro&&<div className="flex gap-1 items-start text-xs"><button onClick={()=>setEd(s)} className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-medium">Edit Details</button></div>}
+      {ro&&<div className="flex gap-1 items-start text-xs"><button onClick={()=>setEd(s)} className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-medium">Edit Details</button><button onClick={()=>tdel(s)} title="Remove / Delete" className="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium">🗑 Remove / Delete</button></div>}
       {!ro&&<div className="flex gap-1 items-start text-xs"><button onClick={()=>setRc(s)} className="px-2 py-1.5 rounded-lg bg-slate-100">Receipt</button><button onClick={()=>setEd(s)} className="px-2 py-1.5 rounded-lg bg-slate-100">Edit</button><button onClick={()=>del(s)} title="Delete" className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white">🗑</button></div>}</div>)}
       {!list.length&&<p className="text-sm text-slate-500">No students yet.</p>}</div>
     )}
@@ -752,7 +770,7 @@ class Boundary extends React.Component{
 
 function TeacherDashboard({ctx}){
   const base=(ctx&&ctx.institute)||{},sname=base.name||'Your School',assigned=(ctx&&ctx.assigned_class)||'All',tname=(ctx&&ctx.teacher_name)||'Teacher';
-  const [tab,setTab]=useState('home'),[raw,setD]=useState({students:[],att:[],exams:[],tatt:[]}),[cur,setCur]=useState(''),[scan,setScan]=useState(false),[err,setErr]=useState('');
+  const [tab,setTab]=useState('home'),[raw,setD]=useState({students:[],att:[],exams:[],tatt:[]}),[cur,setCur]=useState(''),[addSt,setAddSt]=useState(false),[scan,setScan]=useState(false),[err,setErr]=useState('');
   const reload=async()=>{
     try{
       const [s,a,e,t]=await Promise.all([
@@ -793,10 +811,11 @@ function TeacherDashboard({ctx}){
       <div className="flex flex-wrap gap-2"><button onClick={()=>setTab('attendance')} className={btn('green')}>Mark Class Attendance</button><button onClick={()=>setTab('exams')} className={btn()}>Enter Exam Marks</button></div></div>}
     {tab==='attendance'&&<Attendance key={active} {...p}/>}
     {tab==='exams'&&<Exams key={active} {...p}/>}
-    {tab==='students'&&<Students key={active} {...p} ro={true} openAdd={()=>{}}/>}
+    {tab==='students'&&<Students key={active} {...p} ro={true} openAdd={()=>setAddSt(true)}/>}
     {tab==='punch'&&<div className="bg-white rounded-xl shadow-sm overflow-x-auto"><table className="w-full text-sm border-collapse"><thead className="bg-slate-100"><tr>{['Date','Punch-In Time (IST)','Status'].map(h=><th key={h} className="border border-slate-300 px-3 py-2 text-left whitespace-nowrap">{h}</th>)}</tr></thead>
       <tbody>{d.tatt.map(x=><tr key={x.id}><td className="border border-slate-300 px-3 py-2">{String(x.punch_date||'').split('-').reverse().join('/')}</td><td className="border border-slate-300 px-3 py-2 whitespace-nowrap">{punchTime(x)}</td><td className="border border-slate-300 px-3 py-2 text-green-700 font-semibold">{x.status||'Present'}</td></tr>)}
         {!d.tatt.length&&<tr><td colSpan="3" className="px-3 py-5 text-center text-slate-500">No punch-ins yet. Scan the school gate QR to record your first one.</td></tr>}</tbody></table></div>}
+    {addSt&&<StudentModal teacher inst={inst} lockedClass={hasAll?'':active} peers={d.students} close={()=>setAddSt(false)} done={()=>{setAddSt(false);reload()}}/>}
     {scan&&<GateScan close={()=>{setScan(false);reload()}}/>}
   </div>;
 }
