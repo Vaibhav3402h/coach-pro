@@ -63,7 +63,7 @@ function ExtraInfo({s}){
 
 function StudentModal({st,inst,done,close,teacher,lockedClass,peers}){
   const blank={name:'',course:'Class 10',batch:'',parent_name:'',parent_phone:'',fee:'',paid:0,due_date:'',roll_no:'',mother_name:'',aadhar_no:'',father_aadhar:'',mother_aadhar:'',dob:'',gender:'',category:'',address:''};
-  const [f,setF]=useState({...blank,...Object.fromEntries(Object.entries(st||{}).map(([k,v])=>[k,v==null?'':v])),...(teacher&&!st?{course:lockedClass||'',fee:0,paid:0}:{})});
+  const [f,setF]=useState({...blank,...Object.fromEntries(Object.entries(st||{}).map(([k,v])=>[k,v==null?'':v])),...(teacher&&!st?{course:lockedClass||''}:{})});
   const [err,setErr]=useState(''),[busy,setBusy]=useState(false);
   const set=k=>e=>setF({...f,[k]:e.target.value});
   const due=Math.max(0,(+f.fee||0)-(+f.paid||0));
@@ -86,7 +86,7 @@ function StudentModal({st,inst,done,close,teacher,lockedClass,peers}){
       const course=String(lockedClass||f.course||'').trim();
       if(!course){setBusy(false);return setErr('Please enter the class for this admission.')}
       if((peers||[]).some(x=>dkey(x.name,x.parent_phone)===dkey(f.name,f.parent_phone))){setBusy(false);return setErr('Duplicate entry blocked: a student named "'+base.name+'" with this parent phone already exists.')}
-      const r=await sb.rpc('teacher_add_student',{p_data:{...base,course,fee:+f.fee||0,paid:+f.paid||0}});
+      const r=await sb.rpc('teacher_add_student',{p_data:{...base,course}});
       setBusy(false);if(r.error)return setErr(dbHint(r.error.message));
       return done();
     }
@@ -107,7 +107,7 @@ function StudentModal({st,inst,done,close,teacher,lockedClass,peers}){
       <F l="Batch Timing (optional)"><input list="bl" className={inp} value={f.batch} onChange={set('batch')}/></F></div>}
     {!teacher&&<div><datalist id="cl">{COURSES.map(c=><option key={c}>{c}</option>)}</datalist><datalist id="bl">{BATCHES.map(c=><option key={c}>{c}</option>)}</datalist></div>}
     {teacher&&!st&&(lockedClass?<div className="text-xs bg-indigo-50 rounded-lg px-3 py-2 mb-3 text-indigo-700">New admission in: <b>{lockedClass}</b></div>:<div><F l="Class"><input list="cl2" className={inp} value={f.course} onChange={set('course')} placeholder="e.g. Class 10"/></F><datalist id="cl2">{ALL_CLASSES.map(c=><option key={c}>{c}</option>)}</datalist></div>)}
-    {teacher&&st&&<div className="text-xs bg-slate-50 rounded-lg px-3 py-2 mb-3 text-slate-600">Class: <b>{f.course}</b> · Batch: <b>{f.batch}</b> · Fees can only be edited by the Principal.</div>}
+    {teacher&&st&&<div className="text-xs bg-slate-50 rounded-lg px-3 py-2 mb-3 text-slate-600">Class: <b>{f.course}</b> · Batch: <b>{f.batch}</b></div>}
     <div className="grid grid-cols-2 gap-3">
       <F l="Roll Number"><input className={inp} value={f.roll_no} onChange={set('roll_no')}/></F>
       <F l="Date of Birth"><input className={inp} type="date" value={f.dob} onChange={set('dob')}/></F>
@@ -125,7 +125,6 @@ function StudentModal({st,inst,done,close,teacher,lockedClass,peers}){
       <F l="Paid Amount (₹)"><input className={inp} type="number" value={f.paid} onChange={set('paid')}/></F></div>
       <div className="flex justify-between items-center bg-amber-50 rounded-lg px-3 py-2 mb-3 text-sm"><span>Pending Due</span><b className="text-amber-700">{inr(due)}</b></div>
       <F l="Next Fee Due Date"><input className={inp} type="date" value={f.due_date||''} onChange={set('due_date')}/></F></div>}
-    {teacher&&!st&&<div className="grid grid-cols-2 gap-3"><F l="Total Fee (optional)"><input className={inp} type="number" value={f.fee} onChange={set('fee')}/></F><F l="Paid (optional)"><input className={inp} type="number" value={f.paid} onChange={set('paid')}/></F></div>}
     {err&&<div className="bg-red-50 text-red-700 border border-red-200 rounded-lg px-3 py-2 text-sm mb-3">⚠ {err}</div>}
     <button onClick={save} disabled={busy} className={btn()+' w-full'}>{busy?'Saving…':(teacher?(st?'Save Changes':'Add Student'):'Save Student')}</button></Modal>;
 }
